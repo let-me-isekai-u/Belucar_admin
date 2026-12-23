@@ -9,7 +9,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.beluadmin.beluga</string>
+	<string>com.beluadmin.dongduong</string>
 	<key>PROJECT_ID</key>
 	<string>belucar-beludriver</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +25,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:650187264006:ios:e8172259af8a6831e1b387</string>
+	<string>1:650187264006:ios:5fd92c6a5553a2a0e1b387</string>
 </dict>
 </plist>

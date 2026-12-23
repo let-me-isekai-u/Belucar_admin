@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class KycApiAdminService {
-  static const String baseUrl = 'https://xeghepdongduong.com/api/admin';
+  static const String baseUrl = 'https://datxedongduong.com/api/admin';
   static const String _brokerRidesPath = '$baseUrl/broker-rides';
 
   static Map<String, String> _headers(String token) {

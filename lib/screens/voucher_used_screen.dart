@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 import '../models/voucher_statistic_model.dart';
 
 class ApiService {
-  static const String baseUrl = "https://xeghepdongduong.com/api";
+  static const String baseUrl = "https://datxedongduong.com/api";
 
   // ================= HEADER =================
   static Map<String, String> _getHeaders(String? token) {

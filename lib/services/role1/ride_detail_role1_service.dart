@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../../models/role_1/ride_detail.dart';
 
 class RideDetailRole1Service {
-  static const String baseUrl = "https://xeghepdongduong.com/api";
+  static const String baseUrl = "https://datxedongduong.com/api";
 
   static Map<String, String> _getHeaders(String? token) {
     final headers = <String, String>{
