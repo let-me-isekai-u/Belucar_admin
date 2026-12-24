@@ -1,3 +1,4 @@
+import '../../admin_ui.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -18,12 +19,16 @@ class UpdateOrderScreen extends StatefulWidget {
   final bool isUpdating;
   final bool isCancelling;
   final ValueChanged<int> onSelectRide;
-  final Future<void> Function(int id, Map<String, dynamic> body) onUpdateRide;
+  final VoidCallback? onDirty;
+  final Future<bool> Function()? discard;
+  final Future<bool> Function(int id, Map<String, dynamic> body) onUpdateRide;
   final Future<void> Function(int id) onCancelRide;
 
   const UpdateOrderScreen({
     super.key,
     required this.token,
+    this.onDirty,
+    this.discard,
     required this.rides,
     required this.latestRideId,
     required this.currentRide,
@@ -69,8 +74,6 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
   bool _isLoadingFromDistrict = false;
   bool _isLoadingToDistrict = false;
 
-  static const Color beluDarkBlue = Color(0xFF0288D1);
-
   @override
   void initState() {
     super.initState();
@@ -83,15 +86,11 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     _fromAddressController = TextEditingController(
       text: ride?.fromAddress ?? '',
     );
-    _toAddressController = TextEditingController(
-      text: ride?.toAddress ?? '',
-    );
+    _toAddressController = TextEditingController(text: ride?.toAddress ?? '');
     _customerPhoneController = TextEditingController(
       text: ride?.customerPhone ?? '',
     );
-    _noteController = TextEditingController(
-      text: ride?.note ?? '',
-    );
+    _noteController = TextEditingController(text: ride?.note ?? '');
     _quantity = ride?.quantity ?? 1;
     _pickupTime = ride?.pickupTime;
     _fromDistrictId = ride?.fromDistrictId;
@@ -143,8 +142,8 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
 
   bool get _isLatestRide =>
       widget.currentRide != null &&
-          widget.latestRideId != null &&
-          widget.currentRide!.rideId == widget.latestRideId;
+      widget.latestRideId != null &&
+      widget.currentRide!.rideId == widget.latestRideId;
 
   Future<void> _loadProvinces() async {
     setState(() => _isLoadingProvince = true);
@@ -154,15 +153,13 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
         accessToken: widget.token,
       );
 
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       final rawList = _extractList(decoded);
 
       final data = rawList
           .map(
-            (e) => ProvinceRideCountDto.fromJson(
-          Map<String, dynamic>.from(e),
-        ),
-      )
+            (e) => ProvinceRideCountDto.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
 
       if (!mounted) return;
@@ -190,15 +187,13 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
         provinceId: provinceId,
       );
 
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       final rawList = _extractList(decoded);
 
       final data = rawList
           .map(
-            (e) => DistrictRideCountDto.fromJson(
-          Map<String, dynamic>.from(e),
-        ),
-      )
+            (e) => DistrictRideCountDto.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
 
       if (!mounted) return;
@@ -226,15 +221,13 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
         provinceId: provinceId,
       );
 
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       final rawList = _extractList(decoded);
 
       final data = rawList
           .map(
-            (e) => DistrictRideCountDto.fromJson(
-          Map<String, dynamic>.from(e),
-        ),
-      )
+            (e) => DistrictRideCountDto.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
 
       if (!mounted) return;
@@ -289,8 +282,8 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
       "quantity": _quantity,
     };
 
-    await widget.onUpdateRide(ride.rideId, body);
-    if (mounted) {
+    final saved = await widget.onUpdateRide(ride.rideId, body);
+    if (mounted && saved) {
       setState(() => _isEditing = false);
     }
   }
@@ -303,7 +296,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     }
 
     return Container(
-      color: const Color(0xFFF8FAFC),
+      color: AdminColors.canvas,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -318,9 +311,9 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
               margin: const EdgeInsets.only(bottom: 16),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.blue.shade50,
+                color: AdminColors.mint,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.blue.shade100),
+                border: Border.all(color: AdminColors.line),
               ),
               child: const Row(
                 children: [
@@ -401,7 +394,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
             icon: const Icon(Icons.edit_note, size: 18),
             label: const Text("SỬA ĐƠN"),
             style: ElevatedButton.styleFrom(
-              backgroundColor: beluDarkBlue,
+              backgroundColor: AdminColors.solid,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
@@ -419,11 +412,11 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           "DANH SÁCH ĐƠN",
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: beluDarkBlue,
+            color: AdminColors.teal,
           ),
         ),
         const SizedBox(height: 12),
@@ -445,10 +438,12 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
                   width: 180,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isSelected ? Colors.blue.shade50 : Colors.white,
+                    color: isSelected ? AdminColors.mint : AdminColors.surface,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: isSelected ? beluDarkBlue : Colors.grey.shade300,
+                      color: isSelected
+                          ? AdminColors.teal
+                          : Colors.grey.shade300,
                       width: isSelected ? 1.5 : 1,
                     ),
                   ),
@@ -489,9 +484,9 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
                         child: Text(
                           ride.pickupTime == null
                               ? "Chưa có giờ đón"
-                              : DateFormat('HH:mm dd/MM').format(
-                            ride.pickupTime!,
-                          ),
+                              : DateFormat(
+                                  'HH:mm dd/MM',
+                                ).format(ride.pickupTime!),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -531,15 +526,18 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Text(
+        Text(
           "CHỈNH SỬA CHI TIẾT",
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: beluDarkBlue,
+            color: AdminColors.teal,
           ),
         ),
         TextButton.icon(
-          onPressed: () => setState(() => _isEditing = false),
+          onPressed: () async {
+            if (await widget.discard?.call() == false || !mounted) return;
+            setState(() => _isEditing = false);
+          },
           icon: const Icon(Icons.close, size: 16, color: Colors.grey),
           label: const Text("Đóng", style: TextStyle(color: Colors.grey)),
         ),
@@ -550,6 +548,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
   Widget _buildActualForm() {
     return Form(
       key: _formKey,
+      onChanged: widget.onDirty,
       child: Column(
         children: [
           _buildCardGroup(
@@ -669,6 +668,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     if (pickedTime == null) return;
 
     setState(() {
+      widget.onDirty?.call();
       _pickupTime = DateTime(
         pickedDate.year,
         pickedDate.month,
@@ -683,19 +683,17 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     return ElevatedButton(
       onPressed: widget.canUpdateRide && !_isBusy ? _submitUpdate : null,
       style: ElevatedButton.styleFrom(
-        backgroundColor: Colors.green[700],
+        backgroundColor: AdminColors.solid,
         foregroundColor: Colors.white,
         minimumSize: const Size(double.infinity, 52),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       child: widget.isUpdating
           ? const CircularProgressIndicator(color: Colors.white)
           : const Text(
-        "XÁC NHẬN CẬP NHẬT",
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
+              "XÁC NHẬN CẬP NHẬT",
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
     );
   }
 
@@ -703,27 +701,24 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isCancelled
-              ? [Colors.red.shade400, Colors.red.shade600]
-              : [beluDarkBlue, const Color(0xFF0277BD)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: AdminColors.surface,
+        border: Border.all(color: AdminColors.line),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 14,
+            runSpacing: 10,
             children: [
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     ride.code,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: AdminColors.ink,
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                     ),
@@ -731,8 +726,8 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
                   const SizedBox(height: 4),
                   Text(
                     _statusText(_effectiveStatus).toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white70,
+                    style: TextStyle(
+                      color: AdminColors.muted,
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
@@ -741,15 +736,15 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
               ),
               Text(
                 _formatMoney(ride.finalPrice),
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: AdminColors.ink,
                   fontSize: 20,
                   fontWeight: FontWeight.w900,
                 ),
               ),
             ],
           ),
-          const Divider(color: Colors.white24, height: 24),
+          const Divider(height: 24),
           _summaryRow(Icons.location_on_outlined, "Đón: ${ride.fromAddress}"),
           const SizedBox(height: 6),
           _summaryRow(Icons.flag_outlined, "Trả: ${ride.toAddress}"),
@@ -761,12 +756,12 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
   Widget _summaryRow(IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, color: Colors.white70, size: 16),
+        Icon(icon, color: AdminColors.muted, size: 16),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             text,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
+            style: TextStyle(color: AdminColors.ink, fontSize: 13),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -813,7 +808,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AdminColors.surface,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -829,7 +824,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(icon, size: 18, color: beluDarkBlue),
+                Icon(icon, size: 18, color: AdminColors.teal),
                 const SizedBox(width: 8),
                 Text(
                   title,
@@ -853,15 +848,12 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
       labelText: label,
       prefixIcon: prefixIcon != null ? Icon(prefixIcon, size: 20) : null,
       filled: true,
-      fillColor: const Color(0xFFF1F5F9),
+      fillColor: AdminColors.canvas,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide.none,
       ),
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 14,
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     );
   }
 
@@ -888,18 +880,16 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     required ValueChanged<int?>? onChanged,
   }) {
     return DropdownButtonFormField<int>(
-      value: value,
+      initialValue: value,
+      isExpanded: true,
       decoration: _inputDecoration(label),
       items: _provinces
           .map(
             (e) => DropdownMenuItem(
-          value: e.id,
-          child: Text(
-            e.name,
-            style: const TextStyle(fontSize: 14),
-          ),
-        ),
-      )
+              value: e.id,
+              child: Text(e.name, style: const TextStyle(fontSize: 14)),
+            ),
+          )
           .toList(),
       onChanged: _isLoadingProvince ? null : onChanged,
       validator: (v) => v == null ? "Bắt buộc" : null,
@@ -915,18 +905,16 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
     required ValueChanged<int?>? onChanged,
   }) {
     return DropdownButtonFormField<int>(
-      value: value,
+      initialValue: value,
+      isExpanded: true,
       decoration: _inputDecoration(label),
       items: districts
           .map(
             (e) => DropdownMenuItem(
-          value: e.id,
-          child: Text(
-            e.name,
-            style: const TextStyle(fontSize: 14),
-          ),
-        ),
-      )
+              value: e.id,
+              child: Text(e.name, style: const TextStyle(fontSize: 14)),
+            ),
+          )
           .toList(),
       onChanged: isLoading ? null : onChanged,
       validator: (v) => v == null ? "Bắt buộc" : null,
@@ -945,10 +933,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
       ),
       child: const Text(
         "Đơn này đã bị huỷ. Không thể thao tác thêm.",
-        style: TextStyle(
-          color: Colors.red,
-          fontWeight: FontWeight.bold,
-        ),
+        style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
         textAlign: TextAlign.center,
       ),
     );
@@ -956,10 +941,7 @@ class _UpdateOrderScreenState extends State<UpdateOrderScreen> {
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: Colors.redAccent,
-      ),
+      SnackBar(content: Text(msg), backgroundColor: Colors.redAccent),
     );
   }
 

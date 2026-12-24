@@ -1,15 +1,28 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'api_origin.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 class FirebaseNotificationService {
+  static final pending = ValueNotifier<({String type, int id})?>(null);
+  static void receive(String? payload) {
+    final match = RegExp(
+      r'^(chat|ride|broker|legacy|submission|withdrawal):([1-9][0-9]{0,18})$',
+    ).firstMatch(payload ?? '');
+    if (match == null) return;
+    final id = int.tryParse(match[2]!);
+    if (id == null || (match[1] != 'chat' && id > 2147483647)) return;
+    pending.value = (type: match[1]!, id: id);
+  }
+
   static bool _isFirebaseReady = false;
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
   static Future<void> configure() async {
+    if (apiOrigin.startsWith('http://')) return;
     try {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp();
@@ -84,8 +97,15 @@ class FirebaseNotificationService {
 
     await _localNotifications.initialize(
       const InitializationSettings(android: androidInit, iOS: iosInit),
+      onDidReceiveNotificationResponse: (r) => receive(r.payload),
     );
 
+    final initial = await messaging.getInitialMessage();
+    if (initial != null) _onMessageOpened(initial);
+    final launch = await _localNotifications.getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp == true) {
+      receive(launch?.notificationResponse?.payload);
+    }
     FirebaseMessaging.onMessage.listen(_onMessage);
     FirebaseMessaging.onMessageOpenedApp.listen(_onMessageOpened);
   }
@@ -98,7 +118,6 @@ class FirebaseNotificationService {
 
     try {
       final token = await FirebaseMessaging.instance.getToken();
-      debugPrint('FCM token: $token');
       return token;
     } catch (e) {
       debugPrint('Get FCM token error: $e');
@@ -116,14 +135,15 @@ class FirebaseNotificationService {
     }
 
     FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-      debugPrint('FCM token refreshed: $newToken');
       await onNewToken(newToken);
     });
   }
 
   static void _onMessage(RemoteMessage message) {
     final notification = message.notification;
-    if (notification == null) return;
+    if (notification == null || defaultTargetPlatform == TargetPlatform.iOS) {
+      return;
+    }
 
     _localNotifications.show(
       notification.hashCode,
@@ -142,11 +162,12 @@ class FirebaseNotificationService {
           presentSound: true,
         ),
       ),
+      payload: message.data['adminTarget'] as String?,
     );
   }
 
   static void _onMessageOpened(RemoteMessage message) {
-    debugPrint('Opened from notification: ${message.notification?.title}');
+    receive(message.data['adminTarget'] as String?);
   }
 
   static String _firebaseErrorMessage(Object error) {

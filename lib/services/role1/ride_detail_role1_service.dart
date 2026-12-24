@@ -1,24 +1,12 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import '../admin_session.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../models/role_1/ride_detail.dart';
+import '../api_origin.dart';
 
 class RideDetailRole1Service {
-  static const String baseUrl = "https://datxedongduong.com/api";
-
-  static Map<String, String> _getHeaders(String? token) {
-    final headers = <String, String>{
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-    };
-
-    if (token != null && token.isNotEmpty) {
-      headers["Authorization"] = "Bearer $token";
-    }
-
-    return headers;
-  }
+  static const String baseUrl = "$apiOrigin/api";
 
   static Future<http.Response> getRideDetailRole1({
     required String accessToken,
@@ -27,19 +15,7 @@ class RideDetailRole1Service {
   }) async {
     final url = Uri.parse("$baseUrl/AdminApi/rides/$rideId/$rideSource");
 
-    debugPrint('📡 [RideDetailService] GET $url');
-    debugPrint('📡 [RideDetailService] rideId=$rideId | rideSource=$rideSource');
-    debugPrint('📡 [RideDetailService] token=${accessToken.isNotEmpty ? accessToken.substring(0, accessToken.length.clamp(0, 20))+'...' : '❌ TRỐNG'}');
-
-    final response = await http.get(
-      url,
-      headers: _getHeaders(accessToken),
-    );
-
-    debugPrint('📡 [RideDetailService] Status: ${response.statusCode}');
-    debugPrint('📡 [RideDetailService] Body: ${response.body}');
-
-    return response;
+    return AdminSession.request('GET', url.path);
   }
 
   static Future<RideDetail> getRideDetailRole1Item({
@@ -54,9 +30,7 @@ class RideDetailRole1Service {
     );
 
     if (response.statusCode != 200) {
-      throw Exception(
-        "Không thể tải chi tiết chuyến: ${response.statusCode}",
-      );
+      throw Exception("Không thể tải chi tiết chuyến: ${response.statusCode}");
     }
 
     final decoded = jsonDecode(response.body);

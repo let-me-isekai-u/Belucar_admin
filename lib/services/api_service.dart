@@ -3,9 +3,11 @@ import 'package:http/http.dart' as http;
 
 import '../models/admin_ride_lookup_model.dart';
 import '../models/voucher_statistic_model.dart';
+import 'admin_session.dart';
+import 'api_origin.dart';
 
 class ApiService {
-  static const String baseUrl = "https://datxedongduong.com/api";
+  static const String baseUrl = "$apiOrigin/api";
 
   static Map<String, String> _getHeaders(String? token) {
     final headers = <String, String>{
@@ -27,15 +29,17 @@ class ApiService {
   }) async {
     final url = Uri.parse("$baseUrl/adminapi/login");
 
-    return await http.post(
-      url,
-      headers: _getHeaders(null),
-      body: jsonEncode({
-        "phone": phone,
-        "password": password,
-        "deviceToken": deviceToken ?? "",
-      }),
-    );
+    return await http
+        .post(
+          url,
+          headers: _getHeaders(null),
+          body: jsonEncode({
+            "phone": phone,
+            "password": password,
+            "deviceToken": deviceToken ?? "",
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
   }
 
   static Future<http.Response> refreshToken({
@@ -46,9 +50,7 @@ class ApiService {
     return await http.post(
       url,
       headers: _getHeaders(null),
-      body: jsonEncode({
-        "refreshToken": refreshToken,
-      }),
+      body: jsonEncode({"refreshToken": refreshToken}),
     );
   }
 
@@ -61,7 +63,11 @@ class ApiService {
       "$baseUrl/adminapi/rides/pending?page=$page&pageSize=$pageSize",
     );
 
-    return await http.get(url, headers: _getHeaders(accessToken));
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
+    );
   }
 
   static Future<http.Response> getAcceptedRides({
@@ -73,7 +79,11 @@ class ApiService {
       "$baseUrl/adminapi/rides/accept?page=$page&pageSize=$pageSize",
     );
 
-    return await http.get(url, headers: _getHeaders(accessToken));
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
+    );
   }
 
   static Future<http.Response> getProcessingRides({
@@ -85,7 +95,11 @@ class ApiService {
       "$baseUrl/adminapi/rides/process?page=$page&pageSize=$pageSize",
     );
 
-    return await http.get(url, headers: _getHeaders(accessToken));
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
+    );
   }
 
   static Future<http.Response> getCompletedRides({
@@ -97,7 +111,11 @@ class ApiService {
       "$baseUrl/adminapi/rides/success?page=$page&pageSize=$pageSize",
     );
 
-    return await http.get(url, headers: _getHeaders(accessToken));
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
+    );
   }
 
   static Future<http.Response> getCanceledRides({
@@ -109,7 +127,11 @@ class ApiService {
       "$baseUrl/adminapi/rides/cancel?page=$page&pageSize=$pageSize",
     );
 
-    return await http.get(url, headers: _getHeaders(accessToken));
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
+    );
   }
 
   static Future<http.Response> getRideDetail({
@@ -119,9 +141,10 @@ class ApiService {
   }) async {
     final url = Uri.parse("$baseUrl/AdminApi/rides/$rideId/$rideSource");
 
-    return await http.get(
-      url,
-      headers: _getHeaders(accessToken),
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
     );
   }
 
@@ -154,9 +177,7 @@ class ApiService {
       final dynamic data = decoded['data'];
 
       if (data is List) {
-        return data
-            .map((item) => AdminRideLookupModel.fromJson(item))
-            .toList();
+        return data.map((item) => AdminRideLookupModel.fromJson(item)).toList();
       }
 
       if (data is Map<String, dynamic> && data['items'] is List) {
@@ -204,9 +225,7 @@ class ApiService {
       final dynamic data = decoded['data'];
 
       if (data is List) {
-        return data
-            .map((item) => AdminRideLookupModel.fromJson(item))
-            .toList();
+        return data.map((item) => AdminRideLookupModel.fromJson(item)).toList();
       }
 
       if (data is Map<String, dynamic> && data['items'] is List) {
@@ -231,9 +250,10 @@ class ApiService {
   }) async {
     final url = Uri.parse("$baseUrl/adminapi/statistical-day?date=$date");
 
-    return await http.get(
-      url,
-      headers: _getHeaders(accessToken),
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
     );
   }
 
@@ -246,9 +266,10 @@ class ApiService {
       "$baseUrl/adminapi/statistical-month?month=$month&year=$year",
     );
 
-    return await http.get(
-      url,
-      headers: _getHeaders(accessToken),
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
     );
   }
 
@@ -258,9 +279,10 @@ class ApiService {
   }) async {
     final url = Uri.parse("$baseUrl/adminapi/statistical-year?year=$year");
 
-    return await http.get(
-      url,
-      headers: _getHeaders(accessToken),
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
     );
   }
 
@@ -269,15 +291,14 @@ class ApiService {
   }) async {
     final url = Uri.parse("$baseUrl/adminapi/voucher-statistics");
 
-    final response = await http.get(
-      url,
-      headers: _getHeaders(accessToken),
+    final response = await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
     );
 
     if (response.statusCode != 200) {
-      throw Exception(
-        "Không thể tải thống kê voucher: ${response.statusCode}",
-      );
+      throw Exception("Không thể tải thống kê voucher: ${response.statusCode}");
     }
 
     final decoded = jsonDecode(response.body);
@@ -297,18 +318,6 @@ class ApiService {
     throw Exception("Dữ liệu voucher không hợp lệ");
   }
 
-  static Future<http.Response> testAdminNotification({
-    required String accessToken,
-    required int adminId,
-  }) async {
-    final url = Uri.parse("$baseUrl/testnotiapi/admin/$adminId");
-
-    return await http.post(
-      url,
-      headers: _getHeaders(accessToken),
-    );
-  }
-
   static Future<http.Response> getWithdrawalRequest({
     required String accessToken,
     int page = 1,
@@ -318,7 +327,11 @@ class ApiService {
       "$baseUrl/adminapi/withdrawals?page=$page&pageSize=$pageSize",
     );
 
-    return await http.get(url, headers: _getHeaders(accessToken));
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
+    );
   }
 
   static Future<http.Response> getWithdrawalConfirmHistory({
@@ -330,38 +343,40 @@ class ApiService {
       "$baseUrl/adminapi/withdrawal/history?page=$page&pageSize=$pageSize",
     );
 
-    return await http.get(url, headers: _getHeaders(accessToken));
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
+    );
   }
 
   static Future<http.Response> acceptWithdrawalRequest({
     required String accessToken,
     required int withdrawalId,
+    String? key,
   }) async {
-    final url = Uri.parse(
-      "$baseUrl/adminapi/withdrawal/accept/$withdrawalId",
-    );
+    final url = Uri.parse("$baseUrl/adminapi/withdrawal/accept/$withdrawalId");
 
-    return await http.post(
-      url,
-      headers: _getHeaders(accessToken),
+    return AdminSession.request(
+      'POST',
+      url.path,
+      key: key ?? AdminSession.commandKey(),
     );
   }
 
   static Future<http.Response> rejectWithdrawalRequest({
     required String accessToken,
     required int withdrawalId,
+    String? key,
     required String reasonCancel,
   }) async {
-    final url = Uri.parse(
-      "$baseUrl/adminapi/withdrawal/reject/$withdrawalId",
-    );
+    final url = Uri.parse("$baseUrl/adminapi/withdrawal/reject/$withdrawalId");
 
-    return await http.post(
-      url,
-      headers: _getHeaders(accessToken),
-      body: jsonEncode({
-        "reasonCancel": reasonCancel,
-      }),
+    return AdminSession.request(
+      'POST',
+      url.path,
+      key: key ?? AdminSession.commandKey(),
+      body: {"reasonCancel": reasonCancel},
     );
   }
 
@@ -370,9 +385,10 @@ class ApiService {
   }) async {
     final url = Uri.parse("$baseUrl/provinceapi/active");
 
-    return await http.get(
-      url,
-      headers: _getHeaders(accessToken),
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
     );
   }
 
@@ -382,11 +398,10 @@ class ApiService {
   }) async {
     final url = Uri.parse("$baseUrl/provinceapi/district/$provinceId");
 
-    return await http.get(
-      url,
-      headers: _getHeaders(accessToken),
+    return await AdminSession.request(
+      'GET',
+      url.path,
+      query: url.queryParameters,
     );
   }
-
-
 }

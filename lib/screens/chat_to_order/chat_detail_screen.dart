@@ -1,3 +1,6 @@
+import '../admin_ui.dart';
+import '../work_tools.dart';
+import '../../services/admin_session.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -21,105 +24,153 @@ class ChatDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => ChatDetailProvider(
-        token: token,
-        conversation: conversation,
-      )..initialize(),
+      create: (_) =>
+          ChatDetailProvider(token: token, conversation: conversation)
+            ..initialize(),
       child: const _ChatDetailView(),
     );
   }
 }
 
-class _ChatDetailView extends StatelessWidget {
+class _ChatDetailView extends StatefulWidget {
   const _ChatDetailView();
+  @override
+  State<_ChatDetailView> createState() => _DetailState();
+}
 
-  static const Color beluLightBlue = Colors.lightBlue;
-  static const Color beluDarkBlue = Color(0xFF0288D1);
+class _DetailState extends State<_ChatDetailView> {
+  final visited = <ChatDetailTab>{ChatDetailTab.text};
+  final dirty = <ChatDetailTab>{};
+  int creation = 0, edition = 0;
+  void mark(ChatDetailTab tab, bool value) {
+    if (!mounted || dirty.contains(tab) == value) return;
+    setState(() => value ? dirty.add(tab) : dirty.remove(tab));
+  }
+
+  void _saved(ChatDetailTab tab) {
+    setState(() {
+      dirty.remove(tab);
+      if (tab == ChatDetailTab.createOrder) {
+        creation++;
+        visited.remove(tab);
+      } else {
+        edition++;
+      }
+    });
+  }
+
+  bool get manage => AdminSession.allowed('ManageCustomerChat');
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ChatDetailProvider>();
     final conversation = provider.conversation;
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              conversation.customerName.trim().isEmpty
-                  ? 'Khách hàng'
-                  : conversation.customerName,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            if (conversation.customerPhone.trim().isNotEmpty)
+    final active = manage ? provider.currentTab : ChatDetailTab.text;
+    visited.add(active);
+    final busy =
+        provider.isCreatingRide ||
+        provider.isUpdatingRide ||
+        provider.isCancellingRide ||
+        provider.isSendingMessage;
+    return DraftGuard(
+      dirty: dirty.isNotEmpty,
+      busy: busy,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                conversation.customerPhone,
+                conversation.customerName.trim().isEmpty
+                    ? 'Khách hàng'
+                    : conversation.customerName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
                 ),
+              ),
+              if (conversation.customerPhone.trim().isNotEmpty)
+                Text(
+                  conversation.customerPhone,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+            ],
+          ),
+          toolbarHeight: MediaQuery.textScalerOf(
+            context,
+          ).scale(52).clamp(60, 120),
+          actions: [
+            PhoneActions(conversation.customerPhone),
+            if (manage)
+              IconButton(
+                tooltip: provider.currentTab == ChatDetailTab.text
+                    ? 'Tạo đơn'
+                    : 'Tin nhắn',
+                icon: Icon(
+                  provider.currentTab == ChatDetailTab.text
+                      ? Icons.assignment_add
+                      : Icons.chat,
+                ),
+                onPressed: () {
+                  if (provider.currentTab == ChatDetailTab.text) {
+                    provider.setTab(ChatDetailTab.createOrder);
+                  } else {
+                    provider.setTab(ChatDetailTab.text);
+                  }
+                },
               ),
           ],
         ),
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [beluLightBlue, beluDarkBlue],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-        ),
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: Icon(
-              provider.currentTab == ChatDetailTab.text
-                  ? Icons.assignment_add
-                  : Icons.chat,
-            ),
-            onPressed: () {
-              if (provider.currentTab == ChatDetailTab.text) {
-                provider.setTab(ChatDetailTab.createOrder);
-              } else {
-                provider.setTab(ChatDetailTab.text);
-              }
-            },
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          _buildTabIndicator(context, provider),
-          if (provider.errorMessage != null)
-            Container(
-              width: double.infinity,
-              color: Colors.red.withValues(alpha: 0.08),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Text(
-                provider.errorMessage!,
-                style: const TextStyle(
-                  color: Colors.redAccent,
-                  fontSize: 13,
+        body: Column(
+          children: [
+            if (manage) _buildTabIndicator(context, provider),
+            if (provider.errorMessage != null)
+              Container(
+                width: double.infinity,
+                color: Colors.red.withValues(alpha: 0.08),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Text(
+                  provider.errorMessage!,
+                  style: TextStyle(color: AdminColors.red, fontSize: 13),
                 ),
               ),
+            Expanded(
+              child: provider.isInitialLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : IndexedStack(
+                      index: active.index,
+                      children: [
+                        for (final tab in ChatDetailTab.values)
+                          if (visited.contains(tab))
+                            TickerMode(
+                              enabled: active == tab,
+                              child: _renderBody(context, provider, tab),
+                            )
+                          else
+                            const SizedBox.shrink(),
+                      ],
+                    ),
             ),
-          Expanded(
-            child: _renderBody(context, provider),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildTabIndicator(BuildContext context, ChatDetailProvider provider) {
     return Container(
-      color: Colors.grey[100],
+      color: AdminColors.canvas,
       child: Row(
         children: [
           _tabButton(
@@ -153,11 +204,13 @@ class _ChatDetailView extends StatelessWidget {
       child: InkWell(
         onTap: () => provider.setTab(tab),
         child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: isActive ? Colors.blue : Colors.transparent,
+                color: isActive ? AdminColors.teal : Colors.transparent,
                 width: 2,
               ),
             ),
@@ -166,7 +219,7 @@ class _ChatDetailView extends StatelessWidget {
             title,
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: isActive ? Colors.blue : Colors.grey,
+              color: isActive ? AdminColors.teal : AdminColors.muted,
               fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
             ),
           ),
@@ -175,14 +228,12 @@ class _ChatDetailView extends StatelessWidget {
     );
   }
 
-  Widget _renderBody(BuildContext context, ChatDetailProvider provider) {
-    if (provider.isInitialLoading) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
-    }
-
-    switch (provider.currentTab) {
+  Widget _renderBody(
+    BuildContext context,
+    ChatDetailProvider provider,
+    ChatDetailTab tab,
+  ) {
+    switch (tab) {
       case ChatDetailTab.text:
         return TextScreen(
           messages: provider.messages,
@@ -191,13 +242,15 @@ class _ChatDetailView extends StatelessWidget {
           isLoadingMore: provider.isLoadingMore,
           onLoadMore: provider.loadMoreMessages,
           onRefresh: provider.refreshMessages,
-          onSendMessage: (content) async {
-            await provider.sendTextMessage(content);
-          },
+          canReply: AdminSession.allowed('ReplyCustomerChat'),
+          onDirty: (value) => mark(tab, value),
+          onSendMessage: provider.sendTextMessage,
         );
 
       case ChatDetailTab.createOrder:
         return CreateOrderScreen(
+          key: ValueKey(creation),
+          onDirty: () => mark(tab, true),
           token: provider.token,
           currentRide: provider.currentRide,
           canCreateRide: provider.canCreateRide,
@@ -205,6 +258,7 @@ class _ChatDetailView extends StatelessWidget {
           onCreateRide: (data) async {
             final ok = await provider.createRide(data);
             if (ok && context.mounted) {
+              _saved(tab);
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text("Tạo đơn thành công")),
               );
@@ -214,6 +268,19 @@ class _ChatDetailView extends StatelessWidget {
 
       case ChatDetailTab.updateOrder:
         return UpdateOrderScreen(
+          key: ValueKey(edition),
+          onDirty: () => mark(tab, true),
+          discard: () async {
+            if (dirty.contains(tab) && !await confirmDiscard(context)) {
+              return false;
+            }
+            if (!mounted) return false;
+            setState(() {
+              dirty.remove(tab);
+              edition++;
+            });
+            return true;
+          },
           token: provider.token,
           rides: provider.rides,
           latestRideId: provider.currentRide?.rideId,
@@ -224,18 +291,27 @@ class _ChatDetailView extends StatelessWidget {
           canCancelRide: provider.canCancelRide,
           isUpdating: provider.isUpdatingRide,
           isCancelling: provider.isCancellingRide,
-          onSelectRide: provider.selectRide,
+          onSelectRide: (id) async {
+            if (id == provider.selectedRide?.rideId) return;
+            if (dirty.contains(tab) && !await confirmDiscard(context)) return;
+            if (!mounted) return;
+            mark(tab, false);
+            provider.selectRide(id);
+          },
           onUpdateRide: (id, data) async {
             final ok = await provider.updateCurrentRide(data);
             if (ok && context.mounted) {
+              _saved(tab);
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text("Cập nhật đơn thành công")),
               );
             }
+            return ok;
           },
           onCancelRide: (id) async {
             final ok = await provider.cancelCurrentRide();
             if (ok && context.mounted) {
+              _saved(tab);
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text("Huỷ đơn thành công")),
               );

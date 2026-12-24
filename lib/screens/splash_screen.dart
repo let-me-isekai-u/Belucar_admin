@@ -1,11 +1,10 @@
+import 'admin_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'home_screen.dart';
+import 'admin_workspace_screen.dart';
 import 'login_screen.dart';
-import 'accountant/withdrawal_confirm_screen.dart';
-import 'broker_rides/broker_ride_approval_list_screen.dart';
-import '../services/api_service.dart';
+import '../services/admin_session.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -14,119 +13,50 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with TickerProviderStateMixin {
-  // Cấu hình thời gian hiển thị tối thiểu giống bên User
-  static const Duration _minDisplayDuration = Duration(seconds: 3);
-  late final DateTime _splashStart;
+class _SplashScreenState extends State<SplashScreen> {
   bool _navigated = false;
-  late final AnimationController _fadeController;
-  late final Animation<double> _fadeAnimation;
-  late final AnimationController _shimmerController;
-  late final Animation<double> _shimmerAnimation;
-
+  String? _sessionError;
   @override
   void initState() {
     super.initState();
-    _splashStart = DateTime.now(); // Ghi lại thời điểm bắt đầu
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-    _fadeAnimation = CurvedAnimation(
-      parent: _fadeController,
-      curve: Curves.easeIn,
-    );
-    _fadeController.forward();
-
-    _shimmerController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat();
-    _shimmerAnimation = CurvedAnimation(
-      parent: _shimmerController,
-      curve: Curves.easeInOut,
-    );
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkLoginStatus();
+      if (mounted) _checkLoginStatus();
     });
   }
 
-  @override
-  void dispose() {
-    _fadeController.dispose();
-    _shimmerController.dispose();
-    super.dispose();
-  }
-
-  // Hàm đảm bảo splash hiện đủ thời gian mới chuyển màn
-  Future<void> _ensureMinDisplay() async {
-    final elapsed = DateTime.now().difference(_splashStart);
-    if (elapsed < _minDisplayDuration) {
-      await Future.delayed(_minDisplayDuration - elapsed);
-    }
-  }
-
   Future<void> _checkLoginStatus() async {
+    if (_sessionError != null) setState(() => _sessionError = null);
     final prefs = await SharedPreferences.getInstance();
     final accessToken = prefs.getString('accessToken');
-    final int role = prefs.getInt('role') ?? 1;
-
-    // 1. Không có token -> Đợi đủ thời gian rồi về Login
     if (accessToken == null || accessToken.isEmpty) {
-      await _ensureMinDisplay();
       _goLogin();
       return;
     }
-
-    // 2. Có token -> Verify bằng API
     try {
-      final res = await ApiService.getPendingRides(
-        accessToken: accessToken,
-        page: 1,
-        pageSize: 1,
-      );
-
+      final access = await AdminSession.load();
       if (!mounted || _navigated) return;
-
-      if (res.statusCode == 200) {
-        // Token hợp lệ -> Đợi đủ thời gian rồi điều hướng theo Role
-        await _ensureMinDisplay();
-        _goHomeByRole(role);
-        return;
-      } else {
-        // Token hết hạn
-        await _clearToken();
+      _navigated = true;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => AdminWorkspaceScreen(access: access)),
+      );
+    } on AdminApiError catch (error) {
+      if (error.status == 401) {
+        await AdminSession.clear();
+        _goLogin();
+      } else if (mounted) {
+        setState(
+          () => _sessionError = error.status == 404
+              ? 'Máy chủ chưa hỗ trợ bản ứng dụng này. Vui lòng liên hệ quản trị viên.'
+              : error.message,
+        );
       }
     } catch (_) {
-      // Lỗi kết nối
+      if (mounted) {
+        setState(
+          () => _sessionError = 'Không thể kiểm tra phiên. Vui lòng thử lại.',
+        );
+      }
     }
-
-    // Mặc định nếu có lỗi hoặc token hỏng thì về Login
-    await _ensureMinDisplay();
-    _goLogin();
-  }
-
-  Future<void> _clearToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('accessToken');
-    await prefs.remove('role');
-  }
-
-  void _goHomeByRole(int role) {
-    if (_navigated || !mounted) return;
-    _navigated = true;
-
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => role == 2
-            ? const WithdrawalConfirmList()
-            : role == 3
-            ? const BrokerRideApprovalListScreen()
-            : const HomeScreen(),
-      ),
-    );
   }
 
   void _goLogin() {
@@ -139,117 +69,45 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-
-    return Scaffold(
-      backgroundColor: const Color(0xFF4AB8E8),
-      body: FadeTransition(
-        opacity: _fadeAnimation,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: Image.asset(
-                'lib/assets/summer_splash.png',
-                fit: BoxFit.contain,
-                alignment: Alignment.center,
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const AdminLogo(size: 92),
+              const SizedBox(height: 18),
+              Text(
+                'Belucar Admin',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: size.height * 0.15,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.45),
-                    ],
+              const SizedBox(height: 24),
+              if (_sessionError case final error?) ...[
+                Text(error, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _checkLoginStatus,
+                  child: const Text('Thử lại'),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await AdminSession.clear();
+                    _goLogin();
+                  },
+                  child: const Text('Đăng nhập lại'),
+                ),
+              ] else
+                const SizedBox(
+                  width: 148,
+                  child: LinearProgressIndicator(
+                    semanticsLabel: 'Đang kiểm tra phiên đăng nhập',
                   ),
                 ),
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 36,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 48),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ShimmerLoadingBar(animation: _shimmerAnimation),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Đang tải...',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.70),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.6,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    );
-  }
-}
-
-class _ShimmerLoadingBar extends StatelessWidget {
-  final Animation<double> animation;
-
-  const _ShimmerLoadingBar({required this.animation});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) {
-        return Container(
-          height: 4,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: FractionallySizedBox(
-            alignment: Alignment.centerLeft,
-            widthFactor: 1.0,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Stack(
-                children: [
-                  Container(color: Colors.white.withValues(alpha: 0.25)),
-                  FractionallySizedBox(
-                    alignment: Alignment((animation.value * 3.0) - 1.5, 0),
-                    widthFactor: 0.35,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.transparent,
-                            Colors.white.withValues(alpha: 0.75),
-                            Colors.transparent,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+    ),
+  );
 }

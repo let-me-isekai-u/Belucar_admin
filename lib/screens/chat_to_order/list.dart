@@ -1,3 +1,5 @@
+import '../admin_ui.dart';
+import '../work_tools.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -6,123 +8,183 @@ import '../../models/chat/chat_conversation_dto.dart';
 import '../../providers/chat/chat_conversation_list_provider.dart';
 import 'chat_detail_screen.dart';
 
+String foldVietnamese(String input) {
+  const groups = [
+    'aáàảãạăắằẳẵặâấầẩẫậ',
+    'eéèẻẽẹêếềểễệ',
+    'iíìỉĩị',
+    'oóòỏõọôốồổỗộơớờởỡợ',
+    'uúùủũụưứừửữự',
+    'yýỳỷỹỵ',
+    'dđ',
+  ];
+  var text = input.trim().toLowerCase().replaceAll(
+    RegExp(r'[\u0300-\u036f]'),
+    '',
+  );
+  for (final group in groups) {
+    text = text.replaceAll(RegExp('[$group]'), group[0]);
+  }
+  return text;
+}
+
 class MessageListScreen extends StatelessWidget {
   final String token;
 
-  const MessageListScreen({super.key, required this.token});
-
-  static const Color beluLightBlue = Colors.lightBlue;
-  static const Color beluDarkBlue = Color(0xFF0288D1);
+  const MessageListScreen({
+    super.key,
+    required this.token,
+    this.unread = false,
+  });
+  final bool unread;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => ChatConversationListProvider(token: token)..initialize(),
-      child: const _MessageListView(),
+      child: ConversationInbox(unread: unread),
     );
   }
 }
 
-class _MessageListView extends StatelessWidget {
-  const _MessageListView();
+class ConversationInbox extends StatefulWidget {
+  const ConversationInbox({super.key, this.unread = false});
+  final bool unread;
+  @override
+  State<ConversationInbox> createState() => _ConversationInboxState();
+}
 
-  static const Color beluLightBlue = Colors.lightBlue;
-  static const Color beluDarkBlue = Color(0xFF0288D1);
+class _ConversationInboxState extends State<ConversationInbox> {
+  final _search = TextEditingController();
+  late bool _unread = widget.unread;
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _clear() {
+    _search.clear();
+    setState(() => _unread = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ChatConversationListProvider>();
-
+    final all = provider.conversations;
+    final count = all.where((chat) => chat.unreadCount > 0).length;
+    final query = foldVietnamese(_search.text);
+    final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
+    final conversations = all
+        .where(
+          (chat) =>
+              (!_unread || chat.unreadCount > 0) &&
+              (query.isEmpty ||
+                  foldVietnamese(chat.customerName).contains(query) ||
+                  (digits.isNotEmpty &&
+                      chat.customerPhone
+                          .replaceAll(RegExp(r'[^0-9]'), '')
+                          .contains(digits))),
+        )
+        .toList();
     return Scaffold(
-      backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text(
-          "Tin nhắn khách hàng",
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [beluLightBlue, beluDarkBlue],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+        title: const Text('Chat khách hàng'),
+        actions: [
+          IconButton(
+            tooltip: 'Tải lại',
+            onPressed: provider.isLoading ? null : provider.loadConversations,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: AdminBody(
+        child: RefreshIndicator(
+          onRefresh: provider.refreshConversations,
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            itemCount: conversations.length + 1,
+            itemBuilder: (context, i) {
+              if (i == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _search,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Tên hoặc số điện thoại',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _search.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Xóa tìm kiếm',
+                                icon: const Icon(Icons.close),
+                                onPressed: () {
+                                  setState(_search.clear);
+                                },
+                              ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilterChip(
+                        label: Text('Chưa đọc ($count)'),
+                        selected: _unread,
+                        onSelected: (value) => setState(() => _unread = value),
+                      ),
+                    ),
+                    if (provider.isLoading && all.isEmpty)
+                      const LoadingRows()
+                    else if (provider.isLoading)
+                      const LinearProgressIndicator()
+                    else if (provider.errorMessage != null)
+                      StateMessage(
+                        'Không tải được tin nhắn',
+                        icon: Icons.cloud_off_outlined,
+                        detail: all.isEmpty
+                            ? 'Hãy kiểm tra kết nối rồi thử lại.'
+                            : 'Bạn đang xem danh sách đã tải trước đó.',
+                        retry: provider.loadConversations,
+                        action: 'Thử lại',
+                      )
+                    else if (conversations.isEmpty)
+                      if (all.isEmpty)
+                        StateMessage(
+                          'Chưa có cuộc trò chuyện nào',
+                          retry: provider.loadConversations,
+                        )
+                      else ...[
+                        StateMessage(
+                          query.isEmpty
+                              ? 'Bạn đã đọc hết tin nhắn'
+                              : 'Không tìm thấy cuộc trò chuyện',
+                          icon: Icons.forum_outlined,
+                        ),
+                        OutlinedButton(
+                          onPressed: _clear,
+                          child: const Text('Xóa bộ lọc'),
+                        ),
+                      ],
+                  ],
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: _buildMessageItem(
+                    context,
+                    conversations[i - 1],
+                    token: provider.token,
+                  ),
+                ),
+              );
+            },
           ),
         ),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-      ),
-      body: Builder(
-        builder: (_) {
-          if (provider.isLoading && provider.conversations.isEmpty) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (provider.errorMessage != null && provider.conversations.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.error_outline,
-                      size: 48,
-                      color: Colors.redAccent,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      provider.errorMessage ?? 'Đã có lỗi xảy ra',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 14),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () => provider.loadConversations(),
-                      child: const Text("Thử lại"),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          if (provider.conversations.isEmpty) {
-            return RefreshIndicator(
-              onRefresh: provider.refreshConversations,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: const [
-                  SizedBox(height: 160),
-                  Center(
-                    child: Text(
-                      "Chưa có cuộc trò chuyện nào",
-                      style: TextStyle(fontSize: 15, color: Colors.grey),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          return RefreshIndicator(
-            onRefresh: provider.refreshConversations,
-            child: ListView.separated(
-              physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: provider.conversations.length,
-              separatorBuilder: (context, index) => const Divider(
-                height: 1,
-                indent: 85,
-                color: Color(0xFFEEEEEE),
-              ),
-              itemBuilder: (context, index) {
-                final chat = provider.conversations[index];
-                return _buildMessageItem(context, chat, token: provider.token);
-              },
-            ),
-          );
-        },
       ),
     );
   }
@@ -150,6 +212,7 @@ class _MessageListView extends StatelessWidget {
           ),
         );
 
+        if (!mounted) return;
         await listProvider.refreshConversations(silent: true);
       },
       child: Padding(
@@ -159,14 +222,14 @@ class _MessageListView extends StatelessWidget {
             Stack(
               children: [
                 CircleAvatar(
-                  radius: 28,
-                  backgroundColor: beluLightBlue.withValues(alpha: 0.1),
+                  radius: 22,
+                  backgroundColor: AdminColors.mint,
                   child: Text(
                     _avatarText(name),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
-                      color: beluDarkBlue,
+                      color: AdminColors.teal,
                     ),
                   ),
                 ),
@@ -197,7 +260,9 @@ class _MessageListView extends StatelessWidget {
                         _formatTime(chat.lastMessageAt),
                         style: TextStyle(
                           fontSize: 12,
-                          color: hasUnread ? beluDarkBlue : Colors.grey,
+                          color: hasUnread
+                              ? AdminColors.teal
+                              : AdminColors.muted,
                           fontWeight: hasUnread
                               ? FontWeight.w600
                               : FontWeight.normal,
@@ -216,8 +281,8 @@ class _MessageListView extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 13,
                             color: hasUnread
-                                ? Colors.black87
-                                : Colors.grey[600],
+                                ? AdminColors.ink
+                                : AdminColors.muted,
                             fontWeight: hasUnread
                                 ? FontWeight.w500
                                 : FontWeight.normal,
@@ -232,14 +297,14 @@ class _MessageListView extends StatelessWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.redAccent,
+                            color: AdminColors.mint,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
                             chat.unreadCount.toString(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
+                            style: TextStyle(
+                              color: AdminColors.teal,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -250,7 +315,7 @@ class _MessageListView extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       chat.customerPhone,
-                      style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                      style: TextStyle(fontSize: 12, color: AdminColors.muted),
                     ),
                   ],
                 ],
@@ -264,7 +329,7 @@ class _MessageListView extends StatelessWidget {
 
   String _avatarText(String name) {
     if (name.trim().isEmpty) return '?';
-    return name.trim()[0].toUpperCase();
+    return name.trim().characters.first.toUpperCase();
   }
 
   String _buildPreview(ChatConversationDto chat) {
@@ -286,7 +351,11 @@ class _MessageListView extends StatelessWidget {
 
     final now = DateTime.now();
     final local = dateTime.toLocal();
-    final difference = now.difference(local);
+    final difference = DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime.utc(local.year, local.month, local.day));
 
     if (difference.inDays == 0) {
       return DateFormat('HH:mm').format(local);

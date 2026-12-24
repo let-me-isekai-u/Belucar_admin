@@ -3,9 +3,10 @@ import 'package:flutter/foundation.dart';
 import '../../models/chat/chat_conversation_dto.dart';
 import '../../services/api_chat_service.dart';
 import '../../services/signalr_service.dart';
+import '../../services/api_origin.dart';
 
 class ChatConversationListProvider extends ChangeNotifier {
-  static const String _chatHubUrl = 'https://datxedongduong.com/hubs/chat';
+  static const String _chatHubUrl = '$apiOrigin/hubs/chat';
   static const String _newMessageEventName = 'chat.message.created';
   static const String _conversationChangedEventName =
       'chat.conversation.changed';

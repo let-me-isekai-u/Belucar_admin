@@ -3,18 +3,20 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../models/admin_ride_lookup_model.dart';
 import '../../models/chat/chat_conversation_dto.dart';
 import '../../models/chat/chat_message_dto.dart';
 import '../../models/chat/chat_message_page_dto.dart';
 import '../../models/chat/chat_ride_card_dto.dart';
 import '../../services/api_chat_service.dart';
-import '../../services/api_service.dart';
+import '../../services/admin_session.dart';
 import '../../services/signalr_service.dart';
 import 'chat_detail_tab.dart';
+import '../../services/api_origin.dart';
 
 class ChatDetailProvider extends ChangeNotifier {
-  static const String _chatHubUrl = 'https://datxedongduong.com/hubs/chat';
+  final _intent = CommandIntent();
+  final _creation = CommandIntent();
+  static const String _chatHubUrl = '$apiOrigin/hubs/chat';
   static const String _joinConversationMethod = 'JoinConversation';
   static const String _newMessageEventName = 'chat.message.created';
   static const String _conversationChangedEventName =
@@ -99,9 +101,8 @@ class ChatDetailProvider extends ChangeNotifier {
   int? _resolvedRideStatus;
   int? get resolvedRideStatus => _resolvedRideStatus;
   final Map<int, int> _resolvedRideStatuses = {};
-  Map<int, int> get resolvedRideStatuses => Map.unmodifiable(
-    _resolvedRideStatuses,
-  );
+  Map<int, int> get resolvedRideStatuses =>
+      Map.unmodifiable(_resolvedRideStatuses);
 
   void safeNotify() {
     if (!_isDisposed) {
@@ -133,16 +134,16 @@ class ChatDetailProvider extends ChangeNotifier {
     final ride = selectedRide;
     if (ride == null) return false;
 
-    final status = _resolvedRideStatuses[ride.rideId] ?? ride.status;
-    return isSelectedRideLatest && status == 1;
+    final status = _resolvedRideStatuses[ride.rideId];
+    return !_isCheckingRideStatus && isSelectedRideLatest && status == 1;
   }
 
   bool get canCancelRide {
     final ride = selectedRide;
     if (ride == null) return false;
 
-    final status = _resolvedRideStatuses[ride.rideId] ?? ride.status;
-    return status == 1;
+    final status = _resolvedRideStatuses[ride.rideId];
+    return !_isCheckingRideStatus && status == 1;
   }
 
   bool get isSelectedRideLatest {
@@ -321,10 +322,15 @@ class ChatDetailProvider extends ChangeNotifier {
     safeNotify();
 
     try {
-      await ApiChatService.createRide(token, conversation.id, body);
+      await ApiChatService.createRide(
+        token,
+        conversation.id,
+        body,
+        key: _creation.key('create:${conversation.id}', body),
+      );
+      _creation.complete();
 
       await refreshMessages();
-      await _refreshResolvedRideStatus();
       _selectedRideId = _currentRide?.rideId;
       _syncSelectedRideResolvedStatus();
 
@@ -357,10 +363,15 @@ class ChatDetailProvider extends ChangeNotifier {
     safeNotify();
 
     try {
-      await ApiChatService.updateRide(token, ride.rideId, body);
+      await ApiChatService.updateRide(
+        token,
+        ride.rideId,
+        body,
+        key: _intent.key('edit:${ride.rideId}', body),
+      );
+      _intent.complete();
 
       await refreshMessages();
-      await _refreshResolvedRideStatus();
 
       setTab(ChatDetailTab.updateOrder);
 
@@ -391,13 +402,15 @@ class ChatDetailProvider extends ChangeNotifier {
     safeNotify();
 
     try {
-      await ApiChatService.cancelRide(token, ride.rideId);
+      await ApiChatService.cancelRide(
+        token,
+        ride.rideId,
+        key: _intent.key('cancel:${ride.rideId}'),
+      );
+      _intent.complete();
 
       /// refresh messages trước
       await refreshMessages();
-
-      /// đối soát lại status thật sự từ admin lists
-      await _refreshResolvedRideStatus();
 
       /// nếu đã hủy rồi thì vẫn để ở tab update để user nhìn thấy thông tin,
       /// hoặc bạn có thể chuyển về text nếu muốn
@@ -442,6 +455,23 @@ class ChatDetailProvider extends ChangeNotifier {
   }
 
   void _replaceMessages(ChatMessagePageDto page) {
+    // A latest-page refresh must not discard previously loaded history.
+    if (_messages.isNotEmpty &&
+        page.items.isNotEmpty &&
+        _messages.last.id > page.items.last.id) {
+      return;
+    }
+    if (_messages.isNotEmpty &&
+        page.items.isNotEmpty &&
+        _messages.last.id >= page.items.first.id &&
+        _messages.first.id < page.items.first.id) {
+      _messages.removeWhere(
+        (m) => m.id >= page.items.first.id && m.id <= page.items.last.id,
+      );
+      _messages.addAll(page.items);
+      _messages.sort((a, b) => a.id.compareTo(b.id));
+      return;
+    }
     _messages
       ..clear()
       ..addAll(page.items);
@@ -458,9 +488,14 @@ class ChatDetailProvider extends ChangeNotifier {
     final exists = _messages.any((m) => m.id == incoming.id);
     if (exists) return;
 
+    final ordered = _messages.isEmpty || _messages.last.id < incoming.id;
     _messages.add(incoming);
-    _messages.sort((a, b) => a.id.compareTo(b.id));
-    _updateCurrentRideFromMessages();
+    if (!ordered) {
+      _messages.sort((a, b) => a.id.compareTo(b.id));
+    }
+    if (incoming.messageType == 3 || incoming.messageType == 4) {
+      _updateCurrentRideFromMessages();
+    }
     safeNotify();
   }
 
@@ -501,7 +536,7 @@ class ChatDetailProvider extends ChangeNotifier {
     } catch (e) {
       _isRealtimeConnected = false;
       _isRealtimeConnecting = false;
-      debugPrint('ChatDetailProvider connectRealtime error: $e');
+      debugPrint('Không kết nối được chat trực tiếp.');
       safeNotify();
     }
   }
@@ -528,7 +563,7 @@ class ChatDetailProvider extends ChangeNotifier {
       } catch (e) {
         _isRealtimeConnected = false;
         _isRealtimeConnecting = false;
-        debugPrint('ChatDetailProvider reconnected error: $e');
+        debugPrint('Không thể nối lại chat trực tiếp.');
         safeNotify();
       }
     });
@@ -568,7 +603,7 @@ class ChatDetailProvider extends ChangeNotifier {
 
     _signalRService.on(_conversationChangedEventName, (arguments) async {
       if (_isDisposed) return;
-      await refreshMessages(silent: true);
+      await _syncRealtimeSnapshot();
     });
   }
 
@@ -620,9 +655,11 @@ class ChatDetailProvider extends ChangeNotifier {
   void _startSnapshotPolling() {
     _snapshotPollingTimer?.cancel();
     _snapshotPollingTimer = Timer.periodic(const Duration(seconds: 3), (
-      _,
+      timer,
     ) async {
-      if (_isDisposed ||
+      // SignalR delivers updates. Keep a periodic reconciliation for missed events.
+      if ((_isRealtimeConnected && timer.tick % 10 != 0) ||
+          _isDisposed ||
           _isInitialLoading ||
           _isLoadingMore ||
           _isSendingMessage ||
@@ -684,8 +721,11 @@ class ChatDetailProvider extends ChangeNotifier {
     return extracted;
   }
 
+  int _statusRequest = 0;
   Future<void> _refreshResolvedRideStatus() async {
+    final request = ++_statusRequest;
     if (_rides.isEmpty) {
+      _isCheckingRideStatus = false;
       _resolvedRideStatuses.clear();
       _resolvedRideStatus = null;
       return;
@@ -695,60 +735,23 @@ class ChatDetailProvider extends ChangeNotifier {
     safeNotify();
 
     try {
-      final pendingItems = await ApiService.getPendingRideItems(
-        accessToken: token,
-        page: 1,
-        pageSize: 100,
+      final resolvedStatuses = await ApiChatService.rideStatuses(
+        conversation.id,
       );
-
-      final cancelledItems = await ApiService.getCanceledRideItems(
-        accessToken: token,
-        page: 1,
-        pageSize: 100,
-      );
-
-      final resolvedStatuses = <int, int>{};
-      for (final ride in _rides) {
-        final pendingMatch = _findRideInLookupList(
-          rideId: ride.rideId,
-          code: ride.code,
-          items: pendingItems,
-        );
-
-        if (pendingMatch != null) {
-          resolvedStatuses[ride.rideId] = 1;
-          continue;
-        }
-
-        final cancelledMatch = _findRideInLookupList(
-          rideId: ride.rideId,
-          code: ride.code,
-          items: cancelledItems,
-        );
-
-        if (cancelledMatch != null) {
-          resolvedStatuses[ride.rideId] = 5;
-        } else {
-          resolvedStatuses[ride.rideId] = ride.status;
-        }
-      }
-
+      if (_isDisposed || request != _statusRequest) return;
       _resolvedRideStatuses
         ..clear()
         ..addAll(resolvedStatuses);
       _syncSelectedRideResolvedStatus();
     } catch (_) {
-      _resolvedRideStatuses
-        ..clear()
-        ..addEntries(
-          _rides.map(
-            (ride) => MapEntry(ride.rideId, ride.status),
-          ),
-        );
+      if (_isDisposed || request != _statusRequest) return;
+      _resolvedRideStatuses.clear();
       _syncSelectedRideResolvedStatus();
     } finally {
-      _isCheckingRideStatus = false;
-      safeNotify();
+      if (request == _statusRequest) {
+        _isCheckingRideStatus = false;
+        safeNotify();
+      }
     }
   }
 
@@ -760,18 +763,6 @@ class ChatDetailProvider extends ChangeNotifier {
     }
 
     _resolvedRideStatus = _resolvedRideStatuses[ride.rideId] ?? ride.status;
-  }
-
-  AdminRideLookupModel? _findRideInLookupList({
-    required int rideId,
-    required String code,
-    required List<AdminRideLookupModel> items,
-  }) {
-    for (final item in items) {
-      if (item.rideId == rideId) return item;
-      if (code.isNotEmpty && item.code == code) return item;
-    }
-    return null;
   }
 
   @override

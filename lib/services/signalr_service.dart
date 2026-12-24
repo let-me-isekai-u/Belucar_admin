@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:logging/logging.dart';
 import 'package:signalr_netcore/signalr_client.dart';
 
@@ -22,10 +23,10 @@ class SignalRService {
   void _ensureLoggingInitialized() {
     if (_loggingInitialized) return;
 
-    Logger.root.level = Level.ALL;
+    Logger.root.level = Level.WARNING;
     Logger.root.onRecord.listen((record) {
       debugPrint(
-        '[SignalR][${record.level.name}][${record.loggerName}] ${record.message}',
+        '[SignalR][${record.level.name}][${record.loggerName}] Kết nối thời gian thực gặp sự cố.',
       );
     });
 
@@ -43,11 +44,15 @@ class SignalRService {
         .withUrl(
           hubUrl,
           options: HttpConnectionOptions(
-            accessTokenFactory: () async => accessToken,
+            accessTokenFactory: () async =>
+                (await SharedPreferences.getInstance()).getString(
+                  'accessToken',
+                ) ??
+                '',
             transport: HttpTransportType.LongPolling,
             httpClient: BeluCarSignalRHttpClient(_logger),
             logger: _logger,
-            logMessageContent: true,
+            logMessageContent: false,
             requestTimeout: 60000,
           ),
         )

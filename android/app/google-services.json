@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:650187264006:android:20d42fa6bf819582e1b387",
+        "mobilesdk_app_id": "1:650187264006:android:d72c62c9e3d1da2ee1b387",
         "android_client_info": {
-          "package_name": "com.beluadmin.beluga"
+          "package_name": "com.beluadmin.dongduong"
         }
       },
       "oauth_client": [],

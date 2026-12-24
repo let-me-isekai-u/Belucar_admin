@@ -1,173 +1,96 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
-
 import '../models/chat/chat_conversation_dto.dart';
 import '../models/chat/chat_message_page_dto.dart';
 import '../models/chat/chat_ride_card_dto.dart';
+import 'admin_session.dart';
 
 class ApiChatService {
-  static const String baseUrl = "https://datxedongduong.com/api/chat/admin";
-
-  /// ================= SAFE DECODE =================
-  static dynamic safeDecode(String? body) {
-    if (body == null || body.isEmpty) return {};
-
-    try {
-      return jsonDecode(body);
-    } catch (e) {
-      print("!! safeDecode() JSON lỗi: $e !!");
-      print("!! raw body: $body");
-      return {};
-    }
+  static Future<dynamic> _call(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+    String? key,
+  }) async {
+    final response = await AdminSession.request(
+      method,
+      '/api/chat/admin/$path',
+      body: body,
+      query: query,
+      key: key,
+    );
+    return AdminSession.requireObject(response)['data'];
   }
 
-  static Map<String, String> _headers(String token) {
+  static Future<List<ChatConversationDto>> getConversations(
+    String token,
+  ) async {
+    final rows = await _call('GET', 'conversations') as List;
+    return rows.map((e) => ChatConversationDto.fromJson(e)).toList();
+  }
+
+  static Future<ChatMessagePageDto> getMessages(
+    String token,
+    int conversationId, {
+    int? beforeMessageId,
+    int take = 30,
+  }) async => ChatMessagePageDto.fromJson(
+    await _call(
+      'GET',
+      'conversations/$conversationId/messages',
+      query: {
+        if (beforeMessageId != null) 'beforeMessageId': '$beforeMessageId',
+        'take': '$take',
+      },
+    ),
+  );
+
+  static Future<Map<int, int>> rideStatuses(int conversation) async {
+    final data = await _call(
+      'GET',
+      'conversations/$conversation/rides',
+      query: {'pageSize': '100'},
+    );
     return {
-      "Content-Type": "application/json",
-      "Authorization": "Bearer $token",
+      for (final row in data['items'] as List)
+        row['rideId'] as int: row['status'] as int,
     };
   }
 
-  /// ================= 6.1 GET CONVERSATIONS =================
-  static Future<List<ChatConversationDto>> getConversations(String token) async {
-    final res = await http.get(
-      Uri.parse("$baseUrl/conversations"),
-      headers: _headers(token),
+  static Future<void> sendMessage(String token, int id, String content) async {
+    await _call(
+      'POST',
+      'conversations/$id/messages',
+      body: {'content': content},
     );
-
-    final data = safeDecode(res.body);
-
-    if (res.statusCode == 200 && data['success'] == true) {
-      return (data['data'] as List)
-          .map((e) => ChatConversationDto.fromJson(e))
-          .toList();
-    }
-
-    throw Exception("Lỗi getConversations");
   }
 
-  /// ================= 6.3 GET MESSAGES =================
-  static Future<ChatMessagePageDto> getMessages(
-      String token,
-      int conversationId, {
-        int? beforeMessageId,
-        int take = 30,
-      }) async {
-    final uri = Uri.parse(
-      "$baseUrl/conversations/$conversationId/messages",
-    ).replace(queryParameters: {
-      if (beforeMessageId != null)
-        "beforeMessageId": beforeMessageId.toString(),
-      "take": take.toString(),
-    });
-
-    final res = await http.get(uri, headers: _headers(token));
-    final data = safeDecode(res.body);
-
-    if (res.statusCode == 200 && data['success'] == true) {
-      return ChatMessagePageDto.fromJson(data['data']);
-    }
-
-    throw Exception("Lỗi getMessages");
-  }
-
-  /// ================= 6.4 SEND MESSAGE =================
-  static Future<void> sendMessage(
-      String token,
-      int conversationId,
-      String content,
-      ) async {
-    final res = await http.post(
-      Uri.parse("$baseUrl/conversations/$conversationId/messages"),
-      headers: _headers(token),
-      body: jsonEncode({
-        "content": content,
-      }),
-    );
-
-    final data = safeDecode(res.body);
-
-    if (!(res.statusCode == 200 && data['success'] == true)) {
-      throw Exception("Lỗi sendMessage");
-    }
-  }
-
-  /// ================= 6.5 CREATE RIDE =================
   static Future<ChatRideCardDto> createRide(
-      String token,
-      int conversationId,
-      Map<String, dynamic> body,
-      ) async {
-    final res = await http.post(
-      Uri.parse("$baseUrl/conversations/$conversationId/create-ride"),
-      headers: _headers(token),
-      body: jsonEncode(body),
-    );
+    String token,
+    int id,
+    Map<String, dynamic> body, {
+    required String key,
+  }) async => ChatRideCardDto.fromJson(
+    await _call('POST', 'conversations/$id/create-ride', body: body, key: key),
+  );
 
-    final data = safeDecode(res.body);
-
-    if (res.statusCode == 200 && data['success'] == true) {
-      return ChatRideCardDto.fromJson(data['data']);
-    }
-
-    throw Exception("Lỗi createRide");
-  }
-
-  /// ================= 6.6 UPDATE RIDE =================
   static Future<ChatRideCardDto> updateRide(
-      String token,
-      int rideId,
-      Map<String, dynamic> body,
-      ) async {
-    final res = await http.put(
-      Uri.parse("$baseUrl/rides/$rideId"),
-      headers: _headers(token),
-      body: jsonEncode(body),
-    );
+    String token,
+    int id,
+    Map<String, dynamic> body, {
+    required String key,
+  }) async => ChatRideCardDto.fromJson(
+    await _call('PUT', 'rides/$id', body: body, key: key),
+  );
 
-    final data = safeDecode(res.body);
-
-    if (res.statusCode == 200 && data['success'] == true) {
-      return ChatRideCardDto.fromJson(data['data']);
-    }
-
-    throw Exception("Lỗi updateRide");
-  }
-
-  /// ================= 6.7 CANCEL RIDE =================
   static Future<ChatRideCardDto> cancelRide(
-      String token,
-      int rideId,
-      ) async {
-    final res = await http.put(
-      Uri.parse("$baseUrl/rides/$rideId/cancel"),
-      headers: _headers(token),
-      body: jsonEncode({}),
-    );
+    String token,
+    int id, {
+    required String key,
+  }) async => ChatRideCardDto.fromJson(
+    await _call('PUT', 'rides/$id/cancel', body: {}, key: key),
+  );
 
-    final data = safeDecode(res.body);
-
-    if (res.statusCode == 200 && data['success'] == true) {
-      return ChatRideCardDto.fromJson(data['data']);
-    }
-
-    throw Exception("Lỗi cancelRide");
-  }
-
-  /// ================= 6.8 MARK AS READ =================
-  static Future<void> markAsRead(
-      String token,
-      int conversationId,
-      ) async {
-    final res = await http.post(
-      Uri.parse("$baseUrl/conversations/$conversationId/mark-read"),
-      headers: _headers(token),
-    );
-
-    final data = safeDecode(res.body);
-
-    if (!(res.statusCode == 200 && data['success'] == true)) {
-      throw Exception("Lỗi markAsRead");
-    }
+  static Future<void> markAsRead(String token, int id) async {
+    await _call('POST', 'conversations/$id/mark-read');
   }
 }

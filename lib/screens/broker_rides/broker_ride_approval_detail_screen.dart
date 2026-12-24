@@ -1,8 +1,10 @@
+import '../admin_ui.dart';
+import '../work_tools.dart';
+import '../../services/admin_session.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/broker_ride_approval_model.dart';
 import '../../services/kyc_api_admin_service.dart';
@@ -26,11 +28,29 @@ class _BrokerRideApprovalDetailScreenState
   final DateFormat _dateTimeFormat = DateFormat('dd/MM/yyyy HH:mm');
 
   BrokerRideApprovalModel? _item;
-  String _accessToken = '';
   String? _errorMessage;
   bool _hasPermission = true;
   bool _isLoading = false;
   bool _isSubmitting = false;
+  final _intent = CommandIntent();
+  bool _pendingReceipt = false;
+  Future<void> _verify() async {
+    setState(() => _item = null);
+    await _loadDetail();
+    if (!mounted) return;
+    final current = _item;
+    if (current == null || _errorMessage != null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          current.isPendingApproval
+              ? 'Đơn vẫn chờ duyệt. Kiểm tra kỹ trước khi thử lại.'
+              : 'Đơn đã được xử lý. Đã cập nhật trạng thái.',
+        ),
+      ),
+    );
+    if (!current.isPendingApproval) Navigator.pop(context, true);
+  }
 
   @override
   void initState() {
@@ -45,37 +65,30 @@ class _BrokerRideApprovalDetailScreenState
     });
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('accessToken') ?? '';
-      final role = prefs.getInt('role') ?? 0;
-
-      if (role != 3) {
-        if (!mounted) return;
-        setState(() {
-          _hasPermission = false;
-          _isLoading = false;
-        });
-        return;
-      }
-
-      _accessToken = token;
       final response = await KycApiAdminService.getBrokerRideDetail(
-        accessToken: token,
         brokerRideId: widget.brokerRideId,
       );
 
       if (response.statusCode == 200) {
-        final body = jsonDecode(response.body) as Map<String, dynamic>;
-        final data =
-            body['data'] as Map<String, dynamic>? ?? <String, dynamic>{};
+        final body =
+            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        final data = body['data'] as Map<String, dynamic>;
+        if (data['id'] != widget.brokerRideId || data['status'] is! int) {
+          throw const FormatException();
+        }
 
         if (!mounted) return;
         setState(() {
           _item = BrokerRideApprovalModel.fromJson(data);
+          if (_pendingReceipt && _item!.isPendingApproval) {
+            _errorMessage =
+                'Lệnh trước đang chờ đối soát. Hãy kiểm tra lại trạng thái trước khi xử lý tiếp.';
+          }
         });
       } else {
         if (!mounted) return;
         setState(() {
+          _hasPermission = response.statusCode != 403;
           _errorMessage = KycApiAdminService.extractErrorMessage(
             response,
             fallback: 'Không tải được chi tiết đơn tài xế đẩy.',
@@ -117,11 +130,11 @@ class _BrokerRideApprovalDetailScreenState
       },
     );
 
-    if (confirmed != true) return;
+    if (!mounted || confirmed != true) return;
 
     await _submitAction(
       request: () => KycApiAdminService.approveBrokerRide(
-        accessToken: _accessToken,
+        key: _intent.key("approve"),
         brokerRideId: widget.brokerRideId,
       ),
       successMessage: 'Đơn tài xế đẩy đã được duyệt.',
@@ -157,14 +170,16 @@ class _BrokerRideApprovalDetailScreenState
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Lý do từ chối không được để trống.'),
-                      backgroundColor: Colors.orange,
+                      backgroundColor: Color(0xff925000),
                     ),
                   );
                   return;
                 }
                 Navigator.of(context).pop(value);
               },
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xffA32638),
+              ),
               child: const Text('Từ chối'),
             ),
           ],
@@ -172,11 +187,11 @@ class _BrokerRideApprovalDetailScreenState
       },
     );
 
-    if (reason == null || reason.isEmpty) return;
+    if (!mounted || reason == null || reason.isEmpty) return;
 
     await _submitAction(
       request: () => KycApiAdminService.rejectBrokerRide(
-        accessToken: _accessToken,
+        key: _intent.key("reject", reason.trim()),
         brokerRideId: widget.brokerRideId,
         reason: reason,
       ),
@@ -201,10 +216,15 @@ class _BrokerRideApprovalDetailScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(successMessage),
-            backgroundColor: Colors.green,
+            backgroundColor: const Color(0xff27323D),
           ),
         );
         Navigator.of(context).pop(true);
+      } else if (response.statusCode >= 500 ||
+          [401, 408, 409, 425].contains(response.statusCode)) {
+        _pendingReceipt =
+            AdminApiError.object(response)?['code'] == 'operation_pending';
+        await _verify();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -214,18 +234,13 @@ class _BrokerRideApprovalDetailScreenState
                 fallback: 'Không thể cập nhật đơn tài xế đẩy.',
               ),
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: const Color(0xffA32638),
           ),
         );
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Có lỗi kết nối khi xử lý đơn tài xế đẩy.'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      await _verify();
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -237,56 +252,59 @@ class _BrokerRideApprovalDetailScreenState
   Widget build(BuildContext context) {
     final item = _item;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Chi Tiết Đơn Tài Xế Đẩy'),
-        backgroundColor: const Color(0xFFB71C1C),
-        foregroundColor: Colors.white,
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Chi tiết đơn chờ duyệt')),
+        bottomNavigationBar:
+            !_isLoading &&
+                _errorMessage == null &&
+                item != null &&
+                _hasPermission &&
+                item.isPendingApproval
+            ? SafeArea(
+                minimum: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _isSubmitting ? null : _showRejectDialog,
+                        icon: Icon(Icons.close_rounded),
+                        label: Text('Từ chối'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AdminColors.red,
+                          side: BorderSide(color: AdminColors.red),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _isSubmitting ? null : _approveBrokerRide,
+                        icon: _isSubmitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_outline_rounded),
+                        label: Text(_isSubmitting ? 'Đang xử lý...' : 'Duyệt'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AdminColors.solid,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : null,
+        body: _buildBody(),
       ),
-      bottomNavigationBar:
-          item != null && _hasPermission && item.isPendingApproval
-          ? SafeArea(
-              minimum: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _isSubmitting ? null : _showRejectDialog,
-                      icon: const Icon(Icons.close_rounded),
-                      label: const Text('Từ chối'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                        side: const BorderSide(color: Colors.red),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _isSubmitting ? null : _approveBrokerRide,
-                      icon: _isSubmitting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.check_circle_outline_rounded),
-                      label: Text(_isSubmitting ? 'Đang xử lý...' : 'Duyệt'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          : null,
-      body: _buildBody(),
     );
   }
 
@@ -294,7 +312,7 @@ class _BrokerRideApprovalDetailScreenState
     if (!_hasPermission) {
       return _buildStateView(
         icon: Icons.lock_outline_rounded,
-        message: 'Tính năng này chỉ dành cho admin role = 3.',
+        message: 'Bạn không có quyền duyệt đơn này.',
       );
     }
 
@@ -379,6 +397,7 @@ class _BrokerRideApprovalDetailScreenState
                 'Số điện thoại khách',
                 item.customerPhone.isEmpty ? '-' : item.customerPhone,
               ),
+              PhoneActions(item.customerPhone),
               _detailRow('Ghi chú', item.note.isEmpty ? '-' : item.note),
             ],
           ),
@@ -420,13 +439,13 @@ class _BrokerRideApprovalDetailScreenState
               width: double.infinity,
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.orange.withValues(alpha: 0.1),
+                color: AdminColors.amber.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Text(
+              child: Text(
                 'Đơn tài xế đẩy này không còn ở trạng thái chờ duyệt.',
                 style: TextStyle(
-                  color: Colors.orange,
+                  color: AdminColors.amber,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -442,9 +461,8 @@ class _BrokerRideApprovalDetailScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: <Color>[Color(0xFFB71C1C), Color(0xFFD84315)],
-        ),
+        color: AdminColors.surface,
+        border: Border.all(color: AdminColors.line),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -452,8 +470,8 @@ class _BrokerRideApprovalDetailScreenState
         children: <Widget>[
           Text(
             item.code.isEmpty ? 'Đơn Tài Xế Đẩy #${item.id}' : item.code,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: AdminColors.ink,
               fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
@@ -461,7 +479,7 @@ class _BrokerRideApprovalDetailScreenState
           const SizedBox(height: 8),
           Text(
             '${item.fromProvinceName} -> ${item.toProvinceName}',
-            style: const TextStyle(color: Colors.white, fontSize: 14),
+            style: TextStyle(color: AdminColors.ink, fontSize: 14),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -482,15 +500,12 @@ class _BrokerRideApprovalDetailScreenState
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
+        color: AdminColors.mint,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         text.isEmpty ? '-' : text,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w600,
-        ),
+        style: TextStyle(color: AdminColors.ink, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -503,7 +518,7 @@ class _BrokerRideApprovalDetailScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AdminColors.surface,
         borderRadius: BorderRadius.circular(14),
         boxShadow: <BoxShadow>[
           BoxShadow(
@@ -518,10 +533,10 @@ class _BrokerRideApprovalDetailScreenState
         children: <Widget>[
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.bold,
-              color: Color(0xFFB71C1C),
+              color: AdminColors.ink,
             ),
           ),
           const SizedBox(height: 12),
@@ -551,8 +566,8 @@ class _BrokerRideApprovalDetailScreenState
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(
-                color: Colors.black87,
+              style: TextStyle(
+                color: AdminColors.ink,
                 fontWeight: FontWeight.w500,
               ),
             ),

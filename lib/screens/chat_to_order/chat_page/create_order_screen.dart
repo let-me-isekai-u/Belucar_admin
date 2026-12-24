@@ -1,3 +1,4 @@
+import '../../admin_ui.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../../../services/api_service.dart';
 
 class CreateOrderScreen extends StatefulWidget {
   final String token;
+  final VoidCallback? onDirty;
   final ChatRideCardDto? currentRide;
   final bool canCreateRide;
   final bool isCreating;
@@ -16,6 +18,7 @@ class CreateOrderScreen extends StatefulWidget {
   const CreateOrderScreen({
     super.key,
     required this.token,
+    this.onDirty,
     required this.currentRide,
     required this.canCreateRide,
     required this.isCreating,
@@ -31,9 +34,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   final TextEditingController _fromAddressController = TextEditingController();
   final TextEditingController _toAddressController = TextEditingController();
-  final TextEditingController _customerPhoneController = TextEditingController();
+  final TextEditingController _customerPhoneController =
+      TextEditingController();
   final TextEditingController _noteController = TextEditingController();
-  final TextEditingController _paymentContentController = TextEditingController();
+  final TextEditingController _paymentContentController =
+      TextEditingController();
 
   final int _type = 1;
   static const int _paymentMethod = 3;
@@ -52,9 +57,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   bool _isLoadingProvince = false;
   bool _isLoadingFromDistrict = false;
   bool _isLoadingToDistrict = false;
-
-  static const Color beluDarkBlue = Color(0xFF0288D1);
-  static const Color accentColor = Color(0xFFE3F2FD);
 
   @override
   void initState() {
@@ -80,11 +82,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         accessToken: widget.token,
       );
 
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       final List<dynamic> rawList = _extractList(decoded);
 
       final data = rawList
-          .map((e) => ProvinceRideCountDto.fromJson(Map<String, dynamic>.from(e)))
+          .map(
+            (e) => ProvinceRideCountDto.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
 
       if (!mounted) return;
@@ -113,11 +117,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         provinceId: provinceId,
       );
 
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       final List<dynamic> rawList = _extractList(decoded);
 
       final data = rawList
-          .map((e) => DistrictRideCountDto.fromJson(Map<String, dynamic>.from(e)))
+          .map(
+            (e) => DistrictRideCountDto.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
 
       if (!mounted) return;
@@ -146,11 +152,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         provinceId: provinceId,
       );
 
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       final List<dynamic> rawList = _extractList(decoded);
 
       final data = rawList
-          .map((e) => DistrictRideCountDto.fromJson(Map<String, dynamic>.from(e)))
+          .map(
+            (e) => DistrictRideCountDto.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
 
       if (!mounted) return;
@@ -206,6 +214,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     if (pickedTime == null) return;
 
     setState(() {
+      widget.onDirty?.call();
       _pickupTime = DateTime(
         pickedDate.year,
         pickedDate.month,
@@ -253,10 +262,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: Colors.redAccent,
-      ),
+      SnackBar(content: Text(msg), backgroundColor: Colors.redAccent),
     );
   }
 
@@ -265,9 +271,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     if (!widget.canCreateRide) return _buildBlockedView();
 
     return Container(
-      color: const Color(0xFFF8FAFC),
+      color: AdminColors.canvas,
       child: Form(
         key: _formKey,
+        onChanged: widget.onDirty,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -286,12 +293,12 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         onChanged: widget.isCreating
                             ? null
                             : (v) async {
-                          if (v == null) return;
-                          setState(() {
-                            _fromProvinceId = v;
-                          });
-                          await _loadFromDistricts(v);
-                        },
+                                if (v == null) return;
+                                setState(() {
+                                  _fromProvinceId = v;
+                                });
+                                await _loadFromDistricts(v);
+                              },
                       ),
                       const SizedBox(height: 12),
                       _buildDistrictDropdown(
@@ -315,10 +322,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                   padding: EdgeInsets.only(left: 11),
                   child: SizedBox(
                     height: 20,
-                    child: VerticalDivider(
-                      thickness: 2,
-                      color: Colors.grey,
-                    ),
+                    child: VerticalDivider(thickness: 2, color: Colors.grey),
                   ),
                 ),
                 _buildRouteStep(
@@ -332,12 +336,12 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         onChanged: widget.isCreating
                             ? null
                             : (v) async {
-                          if (v == null) return;
-                          setState(() {
-                            _toProvinceId = v;
-                          });
-                          await _loadToDistricts(v);
-                        },
+                                if (v == null) return;
+                                setState(() {
+                                  _toProvinceId = v;
+                                });
+                                await _loadToDistricts(v);
+                              },
                       ),
                       const SizedBox(height: 12),
                       _buildDistrictDropdown(
@@ -386,7 +390,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           child: Text(
                             _pickupTime == null
                                 ? "Chọn giờ"
-                                : DateFormat('HH:mm dd/MM').format(_pickupTime!),
+                                : DateFormat(
+                                    'HH:mm dd/MM',
+                                  ).format(_pickupTime!),
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -399,11 +405,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                     Expanded(
                       flex: 1,
                       child: DropdownButtonFormField<int>(
-                        value: _quantity,
+                        initialValue: _quantity,
                         decoration: _inputDecoration("Số người"),
                         items: List.generate(
                           7,
-                              (i) => DropdownMenuItem(
+                          (i) => DropdownMenuItem(
                             value: i + 1,
                             child: Text("${i + 1}"),
                           ),
@@ -424,10 +430,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                   decoration: _inputDecoration("Phương thức thanh toán"),
                   child: const Text(
                     "Tiền mặt",
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -447,7 +450,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             ElevatedButton(
               onPressed: widget.isCreating ? null : _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: beluDarkBlue,
+                backgroundColor: AdminColors.solid,
                 minimumSize: const Size(double.infinity, 54),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -457,13 +460,13 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
               child: widget.isCreating
                   ? const CircularProgressIndicator(color: Colors.white)
                   : const Text(
-                "XÁC NHẬN TẠO ĐƠN",
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
+                      "XÁC NHẬN TẠO ĐƠN",
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
             ),
             const SizedBox(height: 40),
           ],
@@ -479,11 +482,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AdminColors.surface,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -496,14 +499,14 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                Icon(icon, size: 20, color: beluDarkBlue),
+                Icon(icon, size: 20, color: AdminColors.teal),
                 const SizedBox(width: 8),
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
-                    color: beluDarkBlue,
+                    color: AdminColors.teal,
                   ),
                 ),
               ],
@@ -557,16 +560,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }
 
   InputDecoration _inputDecoration(
-      String label, {
-        String? hint,
-        IconData? prefixIcon,
-      }) {
+    String label, {
+    String? hint,
+    IconData? prefixIcon,
+  }) {
     return InputDecoration(
       labelText: label,
       hintText: hint,
       prefixIcon: prefixIcon != null ? Icon(prefixIcon, size: 20) : null,
       filled: true,
-      fillColor: const Color(0xFFF1F5F9),
+      fillColor: AdminColors.canvas,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide.none,
@@ -577,12 +580,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: beluDarkBlue, width: 1),
+        borderSide: BorderSide(color: AdminColors.teal, width: 1),
       ),
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 14,
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       labelStyle: const TextStyle(fontSize: 14, color: Colors.blueGrey),
     );
   }
@@ -593,18 +593,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     required ValueChanged<int?>? onChanged,
   }) {
     return DropdownButtonFormField<int>(
-      value: value,
+      initialValue: value,
+      isExpanded: true,
       decoration: _inputDecoration(label),
       items: _provinces
           .map(
             (e) => DropdownMenuItem(
-          value: e.id,
-          child: Text(
-            e.name,
-            style: const TextStyle(fontSize: 14),
-          ),
-        ),
-      )
+              value: e.id,
+              child: Text(e.name, style: const TextStyle(fontSize: 14)),
+            ),
+          )
           .toList(),
       onChanged: _isLoadingProvince ? null : onChanged,
       validator: (v) => v == null ? "Bắt buộc" : null,
@@ -620,18 +618,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     required ValueChanged<int?>? onChanged,
   }) {
     return DropdownButtonFormField<int>(
-      value: value,
+      initialValue: value,
+      isExpanded: true,
       decoration: _inputDecoration(label),
       items: districts
           .map(
             (e) => DropdownMenuItem(
-          value: e.id,
-          child: Text(
-            e.name,
-            style: const TextStyle(fontSize: 14),
-          ),
-        ),
-      )
+              value: e.id,
+              child: Text(e.name, style: const TextStyle(fontSize: 14)),
+            ),
+          )
           .toList(),
       onChanged: isLoading ? null : onChanged,
       validator: (v) => v == null ? "Bắt buộc" : null,
@@ -651,10 +647,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             const SizedBox(height: 16),
             Text(
               ride == null ? "Không thể tạo đơn" : "Đơn hàng đang xử lý",
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Text(
@@ -662,10 +655,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                   ? "Hệ thống hiện không tiếp nhận đơn mới."
                   : "Mã đơn: ${ride.code}\nTrạng thái: ${ride.status}\n\nVui lòng hoàn tất đơn hiện tại trước khi tạo đơn mới.",
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.grey[600],
-                height: 1.5,
-              ),
+              style: TextStyle(color: Colors.grey[600], height: 1.5),
             ),
           ],
         ),

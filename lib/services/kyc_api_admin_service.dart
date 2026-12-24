@@ -1,58 +1,44 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'admin_session.dart';
 
 class KycApiAdminService {
-  static const String baseUrl = 'https://datxedongduong.com/api/admin';
-  static const String _brokerRidesPath = '$baseUrl/broker-rides';
-
-  static Map<String, String> _headers(String token) {
-    return <String, String>{
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'Authorization': 'Bearer $token',
-    };
-  }
+  static const _brokerRidesPath = '/api/admin/broker-rides';
 
   static Future<http.Response> getPendingApprovalBrokerRides({
-    required String accessToken,
     int page = 1,
     int pageSize = 20,
-  }) {
-    final uri = Uri.parse(
-      '$_brokerRidesPath/pending-approval?page=$page&pageSize=$pageSize',
-    );
-    return http.get(uri, headers: _headers(accessToken));
-  }
+    Map<String, String> filters = const {},
+  }) => AdminSession.request(
+    'GET',
+    '$_brokerRidesPath/pending-approval',
+    query: {...filters, 'page': '$page', 'pageSize': '$pageSize'},
+  );
 
   static Future<http.Response> getBrokerRideDetail({
-    required String accessToken,
     required int brokerRideId,
-  }) {
-    final uri = Uri.parse('$_brokerRidesPath/$brokerRideId');
-    return http.get(uri, headers: _headers(accessToken));
-  }
+  }) => AdminSession.request('GET', '$_brokerRidesPath/$brokerRideId');
 
   static Future<http.Response> approveBrokerRide({
-    required String accessToken,
     required int brokerRideId,
-  }) {
-    final uri = Uri.parse('$_brokerRidesPath/$brokerRideId/approve');
-    return http.post(uri, headers: _headers(accessToken));
-  }
+    String? key,
+  }) => AdminSession.request(
+    'POST',
+    '$_brokerRidesPath/$brokerRideId/approve',
+    key: key ?? AdminSession.commandKey(),
+  );
 
   static Future<http.Response> rejectBrokerRide({
-    required String accessToken,
     required int brokerRideId,
     required String reason,
-  }) {
-    final uri = Uri.parse('$_brokerRidesPath/$brokerRideId/reject');
-    return http.post(
-      uri,
-      headers: _headers(accessToken),
-      body: jsonEncode(<String, dynamic>{'reason': reason.trim()}),
-    );
-  }
+    String? key,
+  }) => AdminSession.request(
+    'POST',
+    '$_brokerRidesPath/$brokerRideId/reject',
+    body: {'reason': reason.trim()},
+    key: key ?? AdminSession.commandKey(),
+  );
 
   static String extractErrorMessage(
     http.Response response, {
@@ -63,7 +49,7 @@ class KycApiAdminService {
     }
 
     try {
-      final dynamic decoded = jsonDecode(response.body);
+      final dynamic decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is! Map<String, dynamic>) {
         return fallback;
       }
