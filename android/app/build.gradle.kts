@@ -46,6 +46,10 @@ android {
                 storePassword = releaseSigning.getProperty("storePassword")
                 keyAlias = releaseSigning.getProperty("keyAlias")
                 keyPassword = releaseSigning.getProperty("keyPassword")
+                // Include JAR signatures for installers that inspect the APK before Android does.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -54,6 +58,11 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    // Keep the standalone APK small enough to share as a single file.
+    packaging {
+        jniLibs.useLegacyPackaging = true
     }
 }
 
