@@ -78,16 +78,12 @@ flutter:
     - lib/assets/admin_dong_duong.png
 
 
-flutter_icons:
+flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "lib/assets/admin_dong_duong.png"
-  adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: "lib/assets/admin_dong_duong.png"
-
-
-flutter_launcher_icons:
-  android: "launcher_icon"
-  ios: true
-  image_path: "lib/assets/admin_dong_duong.png"
+  image_path: "lib/assets/icons/admin_launcher.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "#011256"
+  adaptive_icon_foreground: "lib/assets/icons/admin_launcher.png"
+  adaptive_icon_foreground_inset: 20
   min_sdk_android: 21
