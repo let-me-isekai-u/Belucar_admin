@@ -26,6 +26,7 @@ class _BrokerSubmissionDetailScreenState
     extends State<BrokerSubmissionDetailScreen> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
+  final _note = TextEditingController();
   final _quantity = TextEditingController(text: '1');
   final _pickup = TextEditingController();
   final _clock = DateFormat('dd/MM/yyyy HH:mm');
@@ -53,6 +54,7 @@ class _BrokerSubmissionDetailScreenState
   @override
   void dispose() {
     _name.dispose();
+    _note.dispose();
     _quantity.dispose();
     _pickup.dispose();
     super.dispose();
@@ -186,6 +188,7 @@ class _BrokerSubmissionDetailScreenState
     }
     final payload = <String, dynamic>{
       'customerName': _name.text.trim(),
+      if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       'type': _type!,
       'quantity': _type == 4 ? 1 : int.parse(_quantity.text.trim()),
       'pickupTime': DateFormat(
@@ -251,7 +254,9 @@ class _BrokerSubmissionDetailScreenState
         scrollable: true,
         title: const Text('Duyệt và đăng đơn'),
         content: Text(
-          'Đơn ${_item!.code} · ${_name.text.trim()}\n$_tripSummary\n${_pickup.text} (giờ Việt Nam)\n\n${_from!.label} → ${_to!.label}\n\n${_groups!.join(' • ')}',
+          'Đơn ${_item!.code} · ${_name.text.trim()}\n$_tripSummary\n${_pickup.text} (giờ Việt Nam)\n\n${_from!.label} → ${_to!.label}'
+          '${data['note'] == null ? '' : '\n\nGhi chú cho tài xế\n${data['note']}'}'
+          '\n\n${_groups!.join(' • ')}',
         ),
         actions: [
           TextButton(
@@ -586,6 +591,29 @@ class _BrokerSubmissionDetailScreenState
                             _to = value;
                             _invalidatePreview();
                           },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _note,
+                          enabled: editable,
+                          minLines: 2,
+                          maxLines: 4,
+                          maxLength: 500,
+                          decoration: InputDecoration(
+                            labelText: 'Ghi chú cho tài xế',
+                            alignLabelWithHint: true,
+                            hintText: cargo
+                                ? 'Ví dụ: Hàng dễ vỡ, giữ thùng thẳng đứng.'
+                                : 'Ví dụ: Khách có hai vali lớn.',
+                            helperText:
+                                'Không bắt buộc. Tài xế có thể xem trước khi nhận chuyến. Không nhập thông tin liên hệ của khách.',
+                            helperMaxLines: 5,
+                          ),
+                          onChanged: (_) => _invalidatePreview(),
+                          validator: (value) =>
+                              (value?.trim().length ?? 0) > 500
+                              ? 'Ghi chú tối đa 500 ký tự.'
+                              : null,
                         ),
                       ],
                     ),

@@ -177,12 +177,24 @@ void main() {
           await tap('Xem trước nhóm đăng');
           expect(previews, 1);
           expect(find.text('• Nhóm chung Vùng thử'), findsOneWidget);
+          final note = find.widgetWithText(TextFormField, 'Ghi chú cho tài xế');
+          await tester.ensureVisible(note);
+          await tester.enterText(note, '  Hàng dễ vỡ.\nĐể thẳng đứng.  ');
+          await tester.pumpAndSettle();
+          expect(find.text('• Nhóm chung Vùng thử'), findsNothing);
+          await tap('Xem trước nhóm đăng');
+          expect(previews, 2);
           await tap('Duyệt và đăng');
+          expect(
+            find.textContaining('Ghi chú cho tài xế\nHàng dễ vỡ.'),
+            findsOneWidget,
+          );
           await tap('Xác nhận duyệt');
           expect(approvals, hasLength(1));
           final body = jsonDecode(approvals.single.body) as Map;
           expect(body, {
             'customerName': 'Khách thử',
+            'note': 'Hàng dễ vỡ.\nĐể thẳng đứng.',
             'type': 4,
             'quantity': 1,
             'pickupTime': DateFormat("yyyy-MM-dd'T'HH:mm").format(date),
